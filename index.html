@@ -8,7 +8,7 @@
   <link rel="preload" href="./data/map.json" as="fetch" crossorigin>
   <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
   <script src="./vendor/leaflet/leaflet.js"></script>
-  <script src="./data/school-rules.js"></script>
+  <script src="./data/school-rules.js?v=2"></script>
 
   <style>
     * {
@@ -480,11 +480,12 @@
     </div>
 
     <div class="note">
-      <b>Закрепление домов на <span id="schoolRulesYear"></span> учебный год.</b>
+      <b id="schoolRulesYear">Закрепление домов</b>
       <div id="schoolRulesNotice" class="warn" hidden></div>
       <a class="source-link" href="https://lit.nios.ru/wp-content/uploads/2025/04/%D0%9F%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-202-%D0%BE%D1%82-03.03.2025.pdf#page=45" target="_blank" rel="noopener">Постановление № 202, приложение 9</a>
-      <br><a class="source-link" href="https://nskpravo.info/upload/iblock/d93/jtmfnk6w9m7o3ju1b6j73umf7dlta7fh/2026%202520%20ua.pdf" target="_blank" rel="noopener">Изменения от 13 марта 2026 года, № 2520</a>
+      <br><a id="schoolRulesAmendment" class="source-link" target="_blank" rel="noopener"></a>
       <br><a class="source-link" href="https://nskpravo.info/docs/" target="_blank" rel="noopener">Реестр постановлений мэрии</a>
+      <div id="schoolRulesChecked" class="small" hidden></div>
     </div>
 
     <button id="loadBtn" class="primary" disabled>Обновить данные карты</button>
@@ -539,6 +540,7 @@ if (typeof L === "undefined") {
   }
   throw new Error("Leaflet is not available");
 }
+const {amendments: schoolRuleAmendments, checked: schoolRulesChecked, pending: pendingSchoolAmendment} = schoolRulesData;
 const SCHOOLS = [
   {
     id: "gym3",
@@ -1820,12 +1822,27 @@ document.getElementById("schoolFilter").addEventListener("change", event => {
 
 map.on("zoomend moveend", applySchoolFilter);
 
-document.getElementById("schoolRulesYear").textContent = `${schoolRulesStartYear}/${schoolRulesStartYear + 1}`;
+const latestAmendment = schoolRuleAmendments.at(-1);
+const amendmentLink = document.getElementById("schoolRulesAmendment");
+amendmentLink.href = latestAmendment.url;
+amendmentLink.textContent = `Изменения от ${latestAmendment.date.split("-").reverse().join(".")} № ${latestAmendment.number}`;
+if (schoolRulesStartYear) {
+  document.getElementById("schoolRulesYear").textContent = `Закрепление домов на ${schoolRulesStartYear}/${schoolRulesStartYear + 1} учебный год`;
+}
+if (schoolRulesChecked) {
+  const checked = document.getElementById("schoolRulesChecked");
+  const source = schoolRulesChecked.source === "registry" ? "Реестр мэрии проверен" : "Публикации муниципальных школ проверены";
+  checked.textContent = `${source} ${schoolRulesChecked.date.split("-").reverse().join(".")}.`;
+  checked.hidden = false;
+}
 const academicYearDate = new Date().toLocaleDateString("sv-SE", {timeZone: "Asia/Novosibirsk"});
 const [calendarYear, calendarMonth] = academicYearDate.split("-").map(Number);
 const activeSchoolYear = calendarMonth >= 9 ? calendarYear : calendarYear - 1;
-if (activeSchoolYear > schoolRulesStartYear) {
-  const notice = document.getElementById("schoolRulesNotice");
+const notice = document.getElementById("schoolRulesNotice");
+if (pendingSchoolAmendment) {
+  notice.hidden = false;
+  notice.textContent = `Найдена поправка № ${pendingSchoolAmendment.number}. Карта пока показывает предыдущую редакцию.`;
+} else if (activeSchoolYear > (schoolRulesStartYear ?? Number(latestAmendment.date.slice(0, 4)))) {
   notice.hidden = false;
   notice.textContent = `Для ${activeSchoolYear}/${activeSchoolYear + 1} учебного года сверьте закрепление в реестре мэрии.`;
 }
