@@ -5,12 +5,10 @@
   <title>Подомовая карта закрепления домов за школами: Академгородок, Шлюз, мкр. Щ, Ложок</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
-  <link id="leafletCss" rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
-        onerror="this.onerror=function(){this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';};this.href='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css';">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
-          onerror="this.onerror=function(){this.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';};this.src='https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';"></script>
-  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <link rel="preload" href="./data/map.json" as="fetch" crossorigin>
+  <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+  <script src="./vendor/leaflet/leaflet.js"></script>
+  <script src="./data/school-rules.js"></script>
 
   <style>
     * {
@@ -61,8 +59,11 @@
       max-height: none;
       overflow: visible;
     }
-    #sidebar.collapsed > *:not(#panelHeader) {
+    #sidebar.collapsed > *:not(#panelHeader):not(#sourceStatus) {
       display: none;
+    }
+    #sourceStatus:not(:empty) {
+      margin: 4px 0;
     }
     #mobileQuickHelp {
       display: none;
@@ -450,6 +451,7 @@
       <h1><span class="full-title">Подомовая карта закрепления домов за школами</span><span class="compact-title">Карта школ: дом — школа</span></h1>
       <button id="panelToggle" title="Свернуть/развернуть панель">−</button>
     </div>
+    <div id="sourceStatus" class="small" role="status"></div>
 
     <div id="mobileQuickHelp">
       <div class="mobile-help-title">Это карта школ</div>
@@ -473,20 +475,19 @@
       Наведите курсор или коснитесь точки, чтобы увидеть адрес дома и школу.
     </div>
 
-    <div class="note">
-      Данные карты обновляются при каждом открытии.
-    </div>
-
     <div class="warn">
-      Ложок / Горки Академпарка находится вне города Новосибирска и отмечен отдельно.
+      Ложок и Горки Академпарка относятся к Новосибирскому району. Эти места можно посмотреть на подложке OpenStreetMap. Закрепление домов сверяйте по <a class="source-link" href="https://s-7-krglin.edusite.ru/sveden/document" target="_blank" rel="noopener">районным постановлениям</a>.
     </div>
 
     <div class="note">
-      <b>Источник правил:</b> постановление о закреплении территорий за школами на 2026/2027 учебный год.
-      <br><a id="officialSourceLink" class="source-link" href="#" target="_blank" rel="noopener">Открыть источник</a>
+      <b>Закрепление домов на <span id="schoolRulesYear"></span> учебный год.</b>
+      <div id="schoolRulesNotice" class="warn" hidden></div>
+      <a class="source-link" href="https://lit.nios.ru/wp-content/uploads/2025/04/%D0%9F%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-202-%D0%BE%D1%82-03.03.2025.pdf#page=45" target="_blank" rel="noopener">Постановление № 202, приложение 9</a>
+      <br><a class="source-link" href="https://nskpravo.info/upload/iblock/d93/jtmfnk6w9m7o3ju1b6j73umf7dlta7fh/2026%202520%20ua.pdf" target="_blank" rel="noopener">Изменения от 13 марта 2026 года, № 2520</a>
+      <br><a class="source-link" href="https://nskpravo.info/docs/" target="_blank" rel="noopener">Реестр постановлений мэрии</a>
     </div>
 
-    <button id="loadBtn" class="primary">Загрузить / обновить карту</button>
+    <button id="loadBtn" class="primary" disabled>Обновить данные карты</button>
     <button id="fitAcadBtn" disabled>Академгородок</button>
     <button id="fitShlyuzBtn" disabled>Шлюз</button>
     <button id="fitShchBtn" disabled>мкр. «Щ»</button>
@@ -505,8 +506,7 @@
     <div id="layerToggles"></div>
 
     <h2>Статус</h2>
-    <div id="sourceStatus" class="small">Источник еще не проверялся.</div>
-    <div id="status" class="small">Карта загружается автоматически. Подождите несколько секунд.</div>
+    <div id="status" class="small">Загружаю карту и адреса...</div>
 
     <h2>Статистика</h2>
     <div id="stats"></div>
@@ -526,7 +526,7 @@
     <div id="loadingCard">
       <div class="spinner"></div>
       <div id="loadingTitle">Карта загружается</div>
-      <div id="loadingMessage">Загружаю карту, адреса и школы. Это может занять до минуты.</div>
+      <div id="loadingMessage">Загружаю карту, адреса и школы.</div>
     </div>
   </div>
 </div>
@@ -545,160 +545,63 @@ const SCHOOLS = [
     name: "Гимназия №3",
     fullName: "МАОУ «Гимназия №3 в Академгородке»",
     color: "#377eb8",
-    rules: [
-      {street: "улица Правды", houses: ["3", "4", "5", "5а", "6", "7", "7а", "9"]},
-      {street: "улица Терешковой", ranges: [{from: 2, to: 12, parity: "even"}, {from: 18, to: 28, parity: "even"}, {from: 1, to: 15, parity: "odd"}]},
-      {street: "проспект Академика Коптюга", ranges: [{from: 5, to: 19, parity: "any"}]},
-      {street: "Морской проспект", ranges: [{from: 4, to: 12, parity: "even"}], houses: ["14", "16", "18", "20", "28", "30", "32", "34", "36", "38", "40"]},
-      {street: "Детский проезд", houses: ["3", "4", "5", "7", "9"]}
-    ]
+    rules: schoolRules.gym3
   },
   {
     id: "gym5",
     name: "Гимназия №5",
     fullName: "МБОУ «Гимназия №5»",
     color: "#4daf4a",
-    rules: [
-      {street: "Академическая улица", ranges: [{from: 12, to: 15, parity: "any"}, {from: 17, to: 25, parity: "any"}], houses: ["27", "29", "30", "34", "36", "38", "48"]},
-      {street: "Золотодолинская улица", ranges: [{from: 1, to: 9, parity: "odd"}], houses: ["13"]},
-      {street: "улица Терешковой", ranges: [{from: 31, to: 34, parity: "any"}], houses: ["36", "36а", "38", "40", "42", "44", "46", "48"]},
-      {street: "Морской проспект", ranges: [{from: 1, to: 21, parity: "odd"}]}
-    ]
+    rules: schoolRules.gym5
   },
   {
     id: "lic130",
     name: "Лицей №130",
     fullName: "МБОУ «Лицей №130 имени академика М. А. Лаврентьева»",
     color: "#e41a1c",
-    rules: [
-      {street: "Академическая улица", ranges: [{from: 2, to: 10, parity: "even"}]},
-      {street: "улица Воеводского", all: true},
-      {street: "Золотодолинская улица", ranges: [{from: 15, to: 27, parity: "odd"}], houses: ["31", "31/1", "33", "35"]},
-      {street: "улица Мальцева", all: true},
-      {street: "улица Академика Трофимука", all: true},
-      {street: "улица Ученых", houses: ["3", "5", "6", "7", "8", "9"]},
-      {street: "Морской проспект", ranges: [{from: 27, to: 33, parity: "odd"}]}
-    ]
+    rules: schoolRules.lic130
   },
   {
     id: "integral",
     name: "Лицей «Интеграл»",
     fullName: "МАОУ Центр образования «Лицей ИНТЕГРАЛ»",
     color: "#00bfc4",
-    rules: [
-      {street: "улица Боровая Партия", ranges: [{from: 1, to: 5, parity: "any", allowSuffix: true}, {from: 7, to: 9, parity: "any"}, {from: 13, to: 18, parity: "any"}], houses: ["11"]},
-      {street: "Васильковая улица", all: true},
-      {street: "Дорожная улица", all: true},
-      {street: "Жемчужная улица", all: true},
-      {street: "Зеленая улица", all: true},
-      {street: "улица Ильича", all: true},
-      {street: "улица Космонавтов", all: true},
-      {street: "Лесная улица", all: true},
-      {street: "улица Ляпунова", all: true},
-      {street: "улица Пирогова", all: true},
-      {street: "Рыбацкая улица", all: true},
-      {street: "Солнечногорская улица", all: true},
-      {street: "Черемушная улица", all: true},
-      {street: "Весенний проезд", all: true},
-      {street: "Цветной проезд", all: true},
-      {street: "Морской проспект", ranges: [{from: 42, to: 64, parity: "even"}]},
-      {street: "Университетский проспект", houses: ["2", "2к1", "2к2", "2 корпус 1", "2 корпус 2"]},
-      {street: "Васильковый переулок", all: true},
-      {street: "Комсомольский переулок", all: true},
-      {street: "Черемушный переулок", all: true},
-      {street: "Бердский тупик", all: true}
-    ]
+    rules: schoolRules.integral
   },
   {
     id: "sch61",
     name: "Школа №61",
     fullName: "МБОУ «СОШ №61 имени Н. М. Иванова»",
     color: "#984ea3",
-    rules: [
-      {street: "улица Героев Труда", all: true},
-      {street: "улица Гнесиных", all: true},
-      {street: "улица Иванова", houses: ["3", "5", "7", "8", "10", "11", "13", "14", "15", "16", "17", "18", "20", "22", "24", "27"]},
-      {street: "Истринская улица", all: true},
-      {street: "Разъездная улица", all: true},
-      {street: "Речкуновская улица", all: true},
-      {street: "Российская улица", houses: ["13", "13а", "15", "16", "17", "18", "19", "20", "22", "24", "26", "28", "35", "39", "41", "43"]},
-      {street: "Рубиновая улица", all: true},
-      {street: "проспект Строителей", all: true}
-    ]
+    rules: schoolRules.sch61
   },
   {
     id: "sch190",
     name: "Школа №190",
     fullName: "МБОУ «СОШ №190 имени В. Н. Потылицына»",
     color: "#f1c40f",
-    rules: [
-      {street: "улица Арбузова", houses: ["1", "1а", "1б", "3", "5", "11"]},
-      {street: "улица Иванова", ranges: [{from: 26, to: 32, parity: "even", allowSuffix: true}], houses: ["33", "33а", "34", "35а", "37", "38", "39", "40", "41", "42", "43", "45", "47", "49/1", "49/2"]},
-      {street: "улица Мусы Джалиля", all: true},
-      {street: "Шатурская улица", all: true},
-      {street: "Российская улица", houses: ["3", "5/1", "8", "10", "12", "14", "21"]},
-      {street: "бульвар Молодежи", all: true}
-    ]
+    rules: schoolRules.sch190
   },
   {
     id: "gornostay",
     name: "Гимназия №6 «Горностай»",
     fullName: "МАОУ ОЦ «Гимназия №6 «Горностай»",
     color: "#ff7f00",
-    rules: [
-      {street: "улица Арбузова", houses: ["8", "10", "12", "16"]},
-      {street: "Вяземская улица", all: true},
-      {street: "улица Демакова", all: true},
-      {street: "Океанская улица", all: true},
-      {street: "Полевая улица", all: true},
-      {street: "поселок Каинка", all: true},
-      {street: "бульвар Леонардо да Винчи", all: true, special: "lozhok"},
-      {street: "улица Тесла", all: true, special: "lozhok"},
-      {street: "улица Александра Флеминга", all: true, special: "lozhok"},
-      {street: "улица Гутенберга", all: true, special: "lozhok"},
-      {street: "улица Зворыкина", all: true, special: "lozhok"},
-      {street: "улица Калашникова", all: true, special: "lozhok"},
-      {street: "улица Кулибина", all: true, special: "lozhok"},
-      {street: "улица Нобеля", all: true, special: "lozhok"}
-    ]
+    rules: schoolRules.gornostay
   },
   {
     id: "sch119",
     name: "Школа №119",
     fullName: "МБОУ «СОШ №119»",
     color: "#a65628",
-    rules: [
-      {street: "Балтийская улица", houses: ["31", "35"]},
-      {street: "Русская улица", houses: ["3", "11", "11/1", "13", "21", "25", "31", "35/1"]},
-      {street: "улица Тружеников", houses: ["5", "7"]},
-      {street: "Добровольческая улица", houses: ["2"]},
-      {street: "улица Вахтангова", houses: ["2", "5", "5а", "22", "23", "24", "25", "34", "35", "39", "45"]},
-      {street: "Шлюзовая улица", houses: ["2", "4", "8", "14", "18", "20"]},
-      {street: "Сиреневая улица", houses: ["19", "23", "25", "27", "41"]},
-      {street: "2-я Миргородская улица", all: true},
-      {street: "Звенигородская улица", all: true},
-      {street: "улица Белоусова", all: true}
-    ]
+    rules: schoolRules.sch119
   },
   {
     id: "sch121",
     name: "Школа №121",
     fullName: "МБОУ «СОШ №121 «Академическая»",
     color: "#f781bf",
-    rules: [
-      {street: "Балтийская улица", houses: ["23", "25", "27", "33"]},
-      {street: "улица Вахтангова", houses: ["3а"]},
-      {street: "улица Гидростроителей", all: true},
-      {street: "Добровольческая улица", houses: ["1", "4", "21", "22", "23", "33", "46"]},
-      {street: "Закарпатская улица", all: true},
-      {street: "Золоторожская улица", all: true},
-      {street: "Иноземная улица", all: true},
-      {street: "Русская улица", houses: ["5", "9", "19", "23", "27", "29", "33"]},
-      {street: "Сиреневая улица", houses: ["29", "33", "35", "37"]},
-      {street: "Тихая улица", all: true},
-      {street: "улица Тружеников", houses: ["5", "9", "12", "14"]},
-      {street: "Шлюзовая улица", houses: ["6", "10", "12", "16", "22", "24"]}
-    ]
+    rules: schoolRules.sch121
   }
 ];
 
@@ -713,8 +616,6 @@ const SCHOOL_FALLBACK_ADDRESSES = {
   sch119: {street: "улица Тружеников", house: "16а", point: [54.82725, 83.04595]},
   sch121: {street: "улица Тружеников", house: "10", point: [54.82655, 83.04365]}
 };
-
-const OFFICIAL_SOURCE_URL = "https://school1sov.gosuslugi.ru/netcat_files/182/2824/Postanovlenie_o_zakreplenie_territoriy_26_27.pdf";
 
 const BBOX = {
   south: 54.8000,
@@ -750,7 +651,7 @@ const layers = Object.fromEntries(SCHOOLS.map(school => [school.id, L.layerGroup
 
 const overlayLayers = {
   "Карта: дороги, леса, вода": backgroundLayer,
-  "Адресные дома без закрепления": addressContextLayer,
+  "Дома без подтверждённого закрепления": addressContextLayer,
   "Школы": schoolObjectsLayer,
   "Дубли / конфликты": conflictLayer
 };
@@ -760,7 +661,7 @@ for (const school of SCHOOLS) {
 const osmAttributionControl = L.control({position: "bottomleft"});
 osmAttributionControl.onAdd = function () {
   const div = L.DomUtil.create("div", "osm-attribution");
-  div.innerHTML = 'Данные: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>';
+  div.innerHTML = 'Данные: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
   return div;
 };
 osmAttributionControl.addTo(map);
@@ -772,6 +673,10 @@ function isSmallScreen() {
 function updateMobileViewport() {
   const height = window.innerHeight || document.documentElement.clientHeight || 650;
   document.documentElement.style.setProperty("--app-height", height + "px");
+  const attributionPosition = isSmallScreen() ? "topright" : "bottomleft";
+  if (osmAttributionControl.getPosition() !== attributionPosition) {
+    osmAttributionControl.setPosition(attributionPosition);
+  }
   setTimeout(() => map.invalidateSize({pan: false}), 120);
   setPanelToggleText();
 }
@@ -836,6 +741,10 @@ let renderedSchoolObjectIds = new Set();
 let selectedSchoolId = "all";
 let foundExplicitKeys = new Set();
 let foundRecordsBySchool = Object.fromEntries(SCHOOLS.map(school => [school.id, []]));
+let pngDownloading = false;
+const mapDatasets = ["background", "addresses", "schools"];
+let currentData = null;
+let refreshing = false;
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>'"]/g, symbol => ({
@@ -869,6 +778,7 @@ function normalizeStreet(value) {
   text = text.replace(/\s+(проезд|пр-д)$/g, "");
   text = text.replace(/^(переулок|пер)\s+/g, "");
   text = text.replace(/\s+(переулок|пер)$/g, "");
+  text = text.replace(/^тупик\s+|\s+тупик$/g, "");
   text = text.replace(/^(поселок|поселок|п)\s+/g, "");
   text = text.replace(/\s+(поселок|поселок|п)$/g, "");
   text = text.replace(/\s+/g, " ").trim();
@@ -929,13 +839,7 @@ function getAddressFromTags(tags) {
   return {street, house};
 }
 
-function matchRule(rule, street, house) {
-  const normalizedStreet = normalizeStreet(street);
-  const normalizedRuleStreet = normalizeStreet(rule.street);
-  if (normalizedStreet !== normalizedRuleStreet) {
-    return false;
-  }
-
+function matchHouse(rule, house) {
   if (rule.all) {
     return true;
   }
@@ -973,12 +877,10 @@ function matchRule(rule, street, house) {
 
 function classifyAddress(address) {
   const matches = [];
-  for (const school of SCHOOLS) {
-    for (const rule of school.rules) {
-      if (matchRule(rule, address.street, address.house)) {
-        matches.push({school, rule});
-        break;
-      }
+  const candidates = rulesByStreet.get(normalizeStreet(address.street)) || [];
+  for (const {school, rule} of candidates) {
+    if (matches.at(-1)?.school !== school && matchHouse(rule, address.house)) {
+      matches.push({school, rule});
     }
   }
   return matches;
@@ -1000,72 +902,14 @@ function buildExpectedExplicitList() {
 }
 
 const EXPECTED_EXPLICIT = buildExpectedExplicitList();
-
-function overpassAddressQuery() {
-  return `
-[out:json][timeout:90];
-(
-  node["addr:housenumber"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["addr:housenumber"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  relation["addr:housenumber"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-);
-out body center geom;
-  `.trim();
-}
-
-function overpassBackgroundQuery() {
-  return `
-[out:json][timeout:90];
-(
-  way["highway"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["railway"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["waterway"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["natural"="water"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["landuse"~"forest|residential|retail|industrial|commercial|grass|meadow|cemetery"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["leisure"~"park|garden|sports_centre|pitch"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["building"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-);
-out body geom;
-  `.trim();
-}
-
-function overpassSchoolsQuery() {
-  return `
-[out:json][timeout:90];
-(
-  node["amenity"="school"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  way["amenity"="school"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-  relation["amenity"="school"](${BBOX.south},${BBOX.west},${BBOX.north},${BBOX.east});
-);
-out body center geom;
-  `.trim();
-}
-
-async function fetchOverpassWithFallback(query) {
-  const endpoints = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
-  ];
-  let lastError = null;
-
-  for (const endpoint of endpoints) {
-    try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"},
-        body: "data=" + encodeURIComponent(query)
-      });
-      if (!response.ok) {
-        throw new Error(endpoint + " вернул HTTP " + response.status);
-      }
-      return await response.json();
-    } catch (error) {
-      lastError = error;
-    }
+const rulesByStreet = new Map();
+for (const school of SCHOOLS) {
+  for (const rule of school.rules) {
+    const street = normalizeStreet(rule.street);
+    const candidates = rulesByStreet.get(street) || [];
+    candidates.push({school, rule});
+    rulesByStreet.set(street, candidates);
   }
-
-  throw lastError || new Error("Не удалось обратиться к Overpass API");
 }
 
 function elementGeometry(element) {
@@ -1131,8 +975,7 @@ function clearLayers() {
 }
 
 function renderBackground(elements) {
-  const maxElements = 18000;
-  for (const element of elements.slice(0, maxElements)) {
+  for (const element of elements) {
     const tags = element.tags || {};
     const geom = elementGeometry(element);
     if (!geom || geom.coords.length < 2) {
@@ -1409,33 +1252,6 @@ function setLoading(visible, message) {
   overlay.classList.toggle("visible", visible);
 }
 
-async function checkOfficialSource() {
-  const status = document.getElementById("sourceStatus");
-  const link = document.getElementById("officialSourceLink");
-  link.href = OFFICIAL_SOURCE_URL;
-  status.innerHTML = "Проверяю источник правил...";
-
-  try {
-    await fetch(OFFICIAL_SOURCE_URL, {
-      method: "GET",
-      mode: "no-cors",
-      cache: "no-store"
-    });
-    status.innerHTML = `
-      <div class="note">
-        Источник правил доступен. Адреса, здания и дороги на карте загружаются заново при каждом открытии.
-      </div>
-    `;
-  } catch (error) {
-    status.innerHTML = `
-      <div class="warn">
-        Источник правил сейчас недоступен из браузера. Карта продолжит работу по сохраненной таблице правил
-        и свежим данным OpenStreetMap.
-      </div>
-    `;
-  }
-}
-
 function schoolIdsFromMatches(matches) {
   return matches.map(match => match.school.id);
 }
@@ -1538,7 +1354,7 @@ function renderLayerToggles() {
     } else if (name === "Дубли / конфликты") {
       color = "#ffffff";
       border = "#000";
-    } else if (name === "Адресные дома без закрепления") {
+    } else if (name === "Дома без подтверждённого закрепления") {
       color = "#d9d9d9";
       border = "#bbb";
     } else if (name === "Школы") {
@@ -1617,12 +1433,9 @@ function shortLabel(address, matches, isConflict) {
 }
 
 function popupHtml(address, matches, conflict) {
-  const schoolsHtml = matches.map(match => {
-    const note = match.rule.special === "lozhok"
-      ? " <span style='color:#b00000'>(пометка по Ложку / Горкам Академпарка)</span>"
-      : "";
-    return `<li><span style="display:inline-block;width:11px;height:11px;background:${match.school.color};border:1px solid #222;border-radius:50%"></span> ${escapeHtml(match.school.fullName)}${note}</li>`;
-  }).join("");
+  const schoolsHtml = matches.map(({school}) =>
+    `<li><span style="display:inline-block;width:11px;height:11px;background:${school.color};border:1px solid #222;border-radius:50%"></span> ${escapeHtml(school.fullName)}</li>`
+  ).join("");
 
   return `
     <div class="popup-title">${escapeHtml(displayAddress(address))}</div>
@@ -1642,8 +1455,7 @@ function recordFound(address, matches) {
   for (const match of matches) {
     const item = {
       address: displayAddress(address),
-      school: match.school,
-      special: match.rule.special || ""
+      school: match.school
     };
     foundRecordsBySchool[match.school.id].push(item);
   }
@@ -1756,7 +1568,7 @@ function enableButtons() {
   document.getElementById("fitShchBtn").disabled = false;
   document.getElementById("fitLozhokBtn").disabled = false;
   document.getElementById("fitAllBtn").disabled = false;
-  document.getElementById("pngBtn").disabled = false;
+  document.getElementById("pngBtn").disabled = pngDownloading;
   document.getElementById("schoolFilter").disabled = false;
 }
 
@@ -1768,121 +1580,220 @@ function fitRegion(regionId) {
   map.fitBounds(bounds, {padding: [24, 24]});
 }
 
-function fitAssigned() {
-  if (assignedLayers.length === 0) {
-    fitRegion("all");
-    return;
+function renderMap({background, addresses, schools}, firstRender) {
+  const status = document.getElementById("status");
+  clearLayers();
+  renderBackground(background);
+  renderAddressContext(addresses);
+  renderSchoolObjects(schools);
+  renderSchoolFallbackObjects(addresses);
+
+  const stats = Object.fromEntries(SCHOOLS.map(school => [school.id, {count: 0}]));
+  const duplicates = [];
+  let assignedCount = 0;
+  let addressCount = 0;
+
+  for (const element of addresses) {
+    const tags = element.tags || {};
+    const address = getAddressFromTags(tags);
+    if (!address) {
+      continue;
+    }
+    addressCount += 1;
+    const matches = classifyAddress(address);
+    if (matches.length === 0) {
+      continue;
+    }
+
+    assignedCount += 1;
+    if (matches.length > 1) {
+      duplicates.push({address, matches});
+    }
+
+    for (const match of matches) {
+      stats[match.school.id].count += 1;
+    }
+    recordFound(address, matches);
+    collectExplicit(address, matches);
+    renderAssignedAddress(element, address, matches);
   }
-  const group = L.featureGroup(assignedLayers);
-  map.fitBounds(group.getBounds().pad(0.12), {maxZoom: 16});
+
+  renderStats(stats, duplicates);
+  renderFoundPreview();
+  renderDuplicates(duplicates);
+  renderMissing();
+  enableButtons();
+  applySchoolFilter();
+  if (firstRender) {
+    fitRegion("acad");
+  }
+
+  if (assignedCount === 0) {
+    status.innerHTML = `
+      <div class="warn">
+        Найдено адресов на карте: ${addressCount}. Совпадений с правилами закрепления нет.
+      </div>
+    `;
+  } else {
+    status.innerHTML = `
+      <div class="ok">
+        Готово. Найдено адресов на карте: ${addressCount}. Закреплено за школами: ${assignedCount}.
+        По кнопкам выше можно перейти к Академгородку, Шлюзу, мкр. «Щ», Ложку или всему охвату.
+      </div>
+    `;
+  }
 }
 
-async function loadAndRender() {
-  const status = document.getElementById("status");
+function showSourceStatus(message = "") {
+  let dateText = "";
+  if (currentData) {
+    const date = new Date(currentData.sourceDate).toLocaleString("ru-RU", {
+      day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+      timeZone: "Asia/Novosibirsk"
+    });
+    dateText = `Данные OpenStreetMap на ${date} (Новосибирск).`;
+  }
+  document.getElementById("sourceStatus").textContent = [dateText, message].filter(Boolean).join(" ");
+}
+
+function sameMapObjects(previous, next) {
+  return mapDatasets.every(name => previous[name].length === next[name].length &&
+    JSON.stringify(previous[name]) === JSON.stringify(next[name]));
+}
+
+async function refreshMap() {
+  if (refreshing) {
+    return;
+  }
   const loadBtn = document.getElementById("loadBtn");
+  refreshing = true;
   loadBtn.disabled = true;
-  status.innerHTML = "Загружаю карту и адреса...";
-  setLoading(true, "Загружаю карту, адреса и школы. Это может занять до минуты.");
-  maybeCollapsePanelOnMobile();
-  clearLayers();
+  showSourceStatus(currentData ? "Проверяю обновления." : "Загружаю данные OpenStreetMap.");
+  if (!currentData) {
+    setLoading(true, "Загружаю данные OpenStreetMap.");
+  }
 
   try {
-    await checkOfficialSource();
-
-    const [backgroundData, addressData, schoolsData] = await Promise.all([
-      fetchOverpassWithFallback(overpassBackgroundQuery()),
-      fetchOverpassWithFallback(overpassAddressQuery()),
-      fetchOverpassWithFallback(overpassSchoolsQuery())
-    ]);
-
-    renderBackground(backgroundData.elements || []);
-    renderAddressContext(addressData.elements || []);
-    renderSchoolObjects(schoolsData.elements || []);
-    renderSchoolFallbackObjects(addressData.elements || []);
-
-    const stats = Object.fromEntries(SCHOOLS.map(school => [school.id, {count: 0}]));
-    const duplicates = [];
-    let assignedCount = 0;
-    let addressCount = 0;
-
-    for (const element of (addressData.elements || [])) {
-      const tags = element.tags || {};
-      const address = getAddressFromTags(tags);
-      if (!address) {
-        continue;
-      }
-      addressCount += 1;
-      const matches = classifyAddress(address);
-      if (matches.length === 0) {
-        continue;
-      }
-
-      assignedCount += 1;
-      if (matches.length > 1) {
-        duplicates.push({address, matches});
-      }
-
-      for (const match of matches) {
-        stats[match.school.id].count += 1;
-      }
-      recordFound(address, matches);
-      collectExplicit(address, matches);
-      renderAssignedAddress(element, address, matches);
+    const {fetchMapData} = await import("./scripts/overpass-map-data.mjs");
+    const nextData = await fetchMapData(currentData?.sourceDates);
+    if (!currentData || !sameMapObjects(currentData, nextData)) {
+      renderMap(nextData, !currentData);
     }
-
-    renderStats(stats, duplicates);
-    renderFoundPreview();
-    renderDuplicates(duplicates);
-    renderMissing();
-    enableButtons();
-    applySchoolFilter();
-    fitRegion("acad");
-    maybeCollapsePanelOnMobile();
-
-    if (assignedCount === 0) {
-      status.innerHTML = `
-        <div class="warn">
-          Загружено адресов на карте: ${addressCount}, но ни один не сопоставился с правилами.
-          Проверьте источник правил или повторите загрузку позже.
-        </div>
-      `;
-    } else {
-      status.innerHTML = `
-        <div class="ok">
-          Готово. Найдено адресов на карте: ${addressCount}. Закреплено за школами: ${assignedCount}.
-          По кнопкам выше можно перейти к Академгородку, Шлюзу, мкр. «Щ», Ложку или всему охвату.
-        </div>
-      `;
-    }
+    currentData = nextData;
+    showSourceStatus();
   } catch (error) {
-    maybeExpandPanelOnMobile();
-    status.innerHTML = `<div class="warn">Ошибка загрузки: ${escapeHtml(error.message || error)}. Попробуйте еще раз через минуту.</div>`;
+    console.warn("Не удалось получить обновление OpenStreetMap", error);
+    if (currentData) {
+      showSourceStatus("Не удалось обновить данные.");
+    } else {
+      showSourceStatus("Не удалось загрузить данные OpenStreetMap.");
+      document.getElementById("status").innerHTML = '<div class="warn">Нажмите «Обновить данные карты», чтобы повторить загрузку.</div>';
+      maybeExpandPanelOnMobile();
+    }
   } finally {
+    refreshing = false;
     loadBtn.disabled = false;
     setLoading(false);
   }
 }
 
-async function downloadPng() {
-  const sidebar = document.getElementById("sidebar");
-  const wasCollapsed = sidebar.classList.contains("collapsed");
-  sidebar.classList.add("collapsed");
-  await new Promise(resolve => setTimeout(resolve, 250));
-
-  const canvas = await html2canvas(document.getElementById("map"), {
-    useCORS: true,
-    backgroundColor: "#edf1f5",
-    scale: 2
-  });
-
-  if (!wasCollapsed) {
-    sidebar.classList.remove("collapsed");
+async function startMap() {
+  setLoading(true, "Загружаю карту, адреса и школы.");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch("./data/map.json", {signal: controller.signal});
+    if (!response.ok) {
+      throw new Error(`Файл данных недоступен (HTTP ${response.status})`);
+    }
+    const data = await response.json();
+    if (!Number.isFinite(Date.parse(data?.sourceDate)) || !mapDatasets.every(name =>
+      Array.isArray(data[name]) && data[name].length > 0 && Number.isFinite(Date.parse(data.sourceDates?.[name]))
+    )) {
+      throw new Error("Неверный формат файла данных");
+    }
+    renderMap(data, true);
+    currentData = data;
+  } catch (error) {
+    console.warn("Не удалось загрузить сохранённые данные карты", error);
+  } finally {
+    clearTimeout(timer);
   }
 
-  const link = document.createElement("a");
-  link.download = "akademgorodok_school_house_level_vector_map.png";
-  link.href = canvas.toDataURL("image/png");
-  link.click();
+  if (currentData) {
+    showSourceStatus("Проверяю обновления.");
+    setLoading(false);
+    if (!document.hidden) {
+      requestAnimationFrame(() => setTimeout(refreshMap, 0));
+      return;
+    }
+  }
+  await refreshMap();
+}
+
+async function loadPngLibrary() {
+  if (typeof window.html2canvas === "function") {
+    return window.html2canvas;
+  }
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    const fail = () => {
+      script.remove();
+      reject(new Error("Не удалось загрузить библиотеку экспорта"));
+    };
+    script.src = "./vendor/html2canvas.min.js";
+    script.onerror = fail;
+    script.onload = () => {
+      if (typeof window.html2canvas === "function") {
+        resolve(window.html2canvas);
+      } else {
+        fail();
+      }
+    };
+    document.head.appendChild(script);
+  });
+}
+
+async function downloadPng() {
+  if (pngDownloading) {
+    return;
+  }
+  const pngBtn = document.getElementById("pngBtn");
+  const sidebar = document.getElementById("sidebar");
+  let restoreSidebar = false;
+  pngDownloading = true;
+  pngBtn.disabled = true;
+
+  try {
+    const renderCanvas = await loadPngLibrary();
+    restoreSidebar = !sidebar.classList.contains("collapsed");
+    sidebar.classList.add("collapsed");
+    await new Promise(resolve => setTimeout(resolve, 250));
+
+    const canvas = await renderCanvas(document.getElementById("map"), {
+      useCORS: true,
+      backgroundColor: "#edf1f5",
+      scale: 2,
+      onclone(clonedDocument) {
+        const attribution = clonedDocument.querySelector(".osm-attribution a");
+        if (attribution) {
+          attribution.textContent = "© OpenStreetMap · openstreetmap.org/copyright";
+        }
+      }
+    });
+    const link = document.createElement("a");
+    link.download = "akademgorodok_school_house_level_vector_map.png";
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  } catch (error) {
+    document.getElementById("status").innerHTML = `<div class="warn">Ошибка экспорта PNG: ${escapeHtml(error.message || error)}.</div>`;
+  } finally {
+    if (restoreSidebar) {
+      sidebar.classList.remove("collapsed");
+    }
+    pngDownloading = false;
+    pngBtn.disabled = false;
+  }
 }
 
 document.getElementById("panelToggle").addEventListener("click", () => {
@@ -1892,7 +1803,7 @@ document.getElementById("panelToggle").addEventListener("click", () => {
   setTimeout(() => map.invalidateSize({pan: false}), 200);
 });
 
-document.getElementById("loadBtn").addEventListener("click", loadAndRender);
+document.getElementById("loadBtn").addEventListener("click", refreshMap);
 document.getElementById("mobileMenuBtn").addEventListener("click", maybeExpandPanelOnMobile);
 document.getElementById("mobileLegendBtn").addEventListener("click", () => openPanelAndScrollTo("legendTitle"));
 document.getElementById("mobileFilterBtn").addEventListener("click", () => openPanelAndScrollTo("filterTitle"));
@@ -1900,7 +1811,7 @@ document.getElementById("fitAcadBtn").addEventListener("click", () => fitRegion(
 document.getElementById("fitShlyuzBtn").addEventListener("click", () => fitRegion("shlyuz"));
 document.getElementById("fitShchBtn").addEventListener("click", () => fitRegion("shch"));
 document.getElementById("fitLozhokBtn").addEventListener("click", () => fitRegion("lozhok"));
-document.getElementById("fitAllBtn").addEventListener("click", fitAssigned);
+document.getElementById("fitAllBtn").addEventListener("click", () => fitRegion("all"));
 document.getElementById("pngBtn").addEventListener("click", downloadPng);
 document.getElementById("schoolFilter").addEventListener("change", event => {
   selectedSchoolId = event.target.value;
@@ -1909,7 +1820,15 @@ document.getElementById("schoolFilter").addEventListener("change", event => {
 
 map.on("zoomend moveend", applySchoolFilter);
 
-document.getElementById("officialSourceLink").href = OFFICIAL_SOURCE_URL;
+document.getElementById("schoolRulesYear").textContent = `${schoolRulesStartYear}/${schoolRulesStartYear + 1}`;
+const academicYearDate = new Date().toLocaleDateString("sv-SE", {timeZone: "Asia/Novosibirsk"});
+const [calendarYear, calendarMonth] = academicYearDate.split("-").map(Number);
+const activeSchoolYear = calendarMonth >= 9 ? calendarYear : calendarYear - 1;
+if (activeSchoolYear > schoolRulesStartYear) {
+  const notice = document.getElementById("schoolRulesNotice");
+  notice.hidden = false;
+  notice.textContent = `Для ${activeSchoolYear}/${activeSchoolYear + 1} учебного года сверьте закрепление в реестре мэрии.`;
+}
 window.addEventListener("resize", updateMobileViewport);
 window.addEventListener("orientationchange", () => setTimeout(updateMobileViewport, 250));
 updateMobileViewport();
@@ -1919,7 +1838,7 @@ setPanelToggleText();
 renderLegend();
 renderSchoolFilter();
 renderLayerToggles();
-setTimeout(loadAndRender, 500);
+startMap();
 </script>
 </body>
 </html>
