@@ -374,7 +374,7 @@
         bottom: calc(10px + env(safe-area-inset-bottom));
         width: auto;
         max-width: none;
-        max-height: calc(var(--app-height, 100svh) - 20px - env(safe-area-inset-bottom));
+        max-height: calc(var(--app-height, 100svh) - 100px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
         padding: 12px;
         border-radius: 18px;
         -webkit-overflow-scrolling: touch;
@@ -427,7 +427,8 @@
       }
       button.primary {
         width: 100%;
-      }      .leaflet-top.leaflet-left {
+      }
+      .leaflet-top.leaflet-left {
         top: 10px;
       }
       .leaflet-control-zoom {
@@ -634,8 +635,8 @@ const SCHOOL_FALLBACK_ADDRESSES = {
   sch61: {street: "улица Иванова", house: "9", point: [54.85145, 83.09245]},
   sch190: {street: "улица Иванова", house: "36", point: [54.85445, 83.10175]},
   gornostay: {street: "Вяземская улица", house: "4", point: [54.84940, 83.11185]},
-  sch119: {street: "улица Тружеников", house: "16а", point: [54.82725, 83.04595]},
-  sch121: {street: "улица Тружеников", house: "10", point: [54.82655, 83.04365]}
+  sch119: {street: "улица Тружеников", house: "16а", point: [54.849469, 83.048909]},
+  sch121: {street: "улица Тружеников", house: "10", point: [54.847938, 83.047915]}
 };
 
 const BBOX = {
@@ -647,7 +648,7 @@ const BBOX = {
 
 const REGION_BOUNDS = {
   acad: L.latLngBounds([54.8310, 83.0750], [54.8655, 83.1235]),
-  shlyuz: L.latLngBounds([54.8205, 83.0230], [54.8395, 83.0570]),
+  shlyuz: L.latLngBounds([54.8405, 83.0375], [54.8583, 83.0675]),
   shch: L.latLngBounds([54.8400, 83.0880], [54.8550, 83.1165]),
   lozhok: L.latLngBounds(lozhokOutline),
   all: L.latLngBounds([BBOX.south, BBOX.west], [BBOX.north, BBOX.east])
@@ -696,7 +697,12 @@ function isSmallScreen() {
 function updateMobileViewport() {
   const height = window.innerHeight || document.documentElement.clientHeight || 650;
   document.documentElement.style.setProperty("--app-height", height + "px");
-  const attributionPosition = isSmallScreen() ? "topright" : "bottomleft";
+  const smallScreen = isSmallScreen();
+  const zoomPosition = smallScreen ? "topleft" : "topright";
+  if (map.zoomControl.getPosition() !== zoomPosition) {
+    map.zoomControl.setPosition(zoomPosition);
+  }
+  const attributionPosition = smallScreen ? "topright" : "bottomleft";
   if (osmAttributionControl.getPosition() !== attributionPosition) {
     osmAttributionControl.setPosition(attributionPosition);
   }

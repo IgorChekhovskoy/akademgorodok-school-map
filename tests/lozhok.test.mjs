@@ -41,11 +41,19 @@ function loadMap(rules) {
     readProjectFile("data/lozhok.js"),
     `const lozhokRulesData = ${JSON.stringify(rules)};`,
     mapScript.slice(0, initialization),
-    "({classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOLS, tooltipHtml});"
+    "({classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOL_FALLBACK_ADDRESSES, SCHOOLS, tooltipHtml});"
   ].join("\n"), {L: leaflet});
 }
 const lozhokRules = {school: {name: "Барышевская средняя школа № 9", label: "Барышевская школа № 9"}};
-const {classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOLS, tooltipHtml} = loadMap(lozhokRules);
+const {classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOL_FALLBACK_ADDRESSES, SCHOOLS, tooltipHtml} = loadMap(lozhokRules);
+
+test("Переход к Шлюзу показывает жилые улицы и обе школы", () => {
+  const {shlyuz} = REGION_BOUNDS;
+  assert(shlyuz.contains([54.845264, 83.039897])); // Русская, 2
+  assert(shlyuz.contains([54.854942, 83.050658])); // Балтийская, 29
+  assert(shlyuz.contains(SCHOOL_FALLBACK_ADDRESSES.sch119.point));
+  assert(shlyuz.contains(SCHOOL_FALLBACK_ADDRESSES.sch121.point));
+});
 
 const addressTags = (street, house, location = {}) => ({"addr:street": street, "addr:housenumber": house, ...location});
 const schoolIds = (tags, point) => Array.from(classifyAddress(getAddressFromTags(tags), tags, point), ({school}) => school.id);
