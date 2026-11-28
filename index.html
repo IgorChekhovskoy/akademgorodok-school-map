@@ -1048,42 +1048,88 @@ function clearLayers() {
   foundRecordsBySchool = Object.fromEntries(SCHOOLS.map(school => [school.id, []]));
 }
 
+const backgroundStyles = {
+  lake: {polygon: true, options: {color: "#9ecae1", weight: 1, fillColor: "#d7eef8", fillOpacity: 0.85, interactive: false}},
+  waterway: {options: {color: "#8ecae6", weight: 1.4, opacity: 0.75, interactive: false}},
+  green: {polygon: true, options: {color: "#b7d7a8", weight: 0.5, fillColor: "#d9ead3", fillOpacity: 0.65, interactive: false}},
+  land: {polygon: true, options: {color: "#e0d8c8", weight: 0.5, fillColor: "#f2eee6", fillOpacity: 0.35, interactive: false}},
+  mainRoad: {options: {color: "#d0a15f", weight: 2.2, opacity: 0.8, interactive: false}},
+  road: {options: {color: "#d0a15f", weight: 1.3, opacity: 0.8, interactive: false}},
+  rail: {options: {color: "#999", weight: 1.2, dashArray: "4 4", opacity: 0.75, interactive: false}},
+  building: {polygon: true, options: {color: "#c5c5c5", weight: 0.4, fillColor: "#f5f5f5", fillOpacity: 0.55, interactive: false}}
+};
+
+function backgroundStyle(tags, coords) {
+  if (tags.natural === "water" || tags.waterway) {
+    return isClosed(coords) ? backgroundStyles.lake : backgroundStyles.waterway;
+  }
+  if (tags.landuse === "forest" || tags.leisure === "park" || tags.leisure === "garden") {
+    return isClosed(coords) ? backgroundStyles.green : null;
+  }
+  if (tags.landuse) {
+    return isClosed(coords) ? backgroundStyles.land : null;
+  }
+  if (tags.highway) {
+    return tags.highway === "primary" || tags.highway === "secondary" ? backgroundStyles.mainRoad : backgroundStyles.road;
+  }
+  if (tags.railway) {
+    return backgroundStyles.rail;
+  }
+  return tags.building && isClosed(coords) ? backgroundStyles.building : null;
+}
+
+function backgroundBounds(coords) {
+  let south = Infinity;
+  let west = Infinity;
+  let north = -Infinity;
+  let east = -Infinity;
+  for (const [lat, lon] of coords) {
+    south = Math.min(south, lat);
+    west = Math.min(west, lon);
+    north = Math.max(north, lat);
+    east = Math.max(east, lon);
+  }
+  return {south, west, north, east};
+}
+
 function renderBackground(elements) {
+  const maxBatchSize = 64;
+  let style;
+  let parts = [];
+  let bounds = [];
+
+  function addBatch() {
+    if (parts.length === 0) {
+      return;
+    }
+    const makeLayer = style.polygon ? L.polygon : L.polyline;
+    const geometry = parts.length === 1 ? parts[0] : style.polygon ? parts.map(coords => [coords]) : parts;
+    backgroundLayer.addLayer(makeLayer(geometry, style.options));
+    parts = [];
+    bounds = [];
+  }
+
   for (const element of elements) {
-    const tags = element.tags || {};
     const geom = elementGeometry(element);
     if (!geom || geom.coords.length < 2) {
       continue;
     }
-
-    let layer = null;
-    if (tags.natural === "water" || tags.waterway) {
-      layer = isClosed(geom.coords)
-        ? L.polygon(geom.coords, {color: "#9ecae1", weight: 1, fillColor: "#d7eef8", fillOpacity: 0.85, interactive: false})
-        : L.polyline(geom.coords, {color: "#8ecae6", weight: 1.4, opacity: 0.75, interactive: false});
-    } else if (tags.landuse === "forest" || tags.leisure === "park" || tags.leisure === "garden") {
-      if (isClosed(geom.coords)) {
-        layer = L.polygon(geom.coords, {color: "#b7d7a8", weight: 0.5, fillColor: "#d9ead3", fillOpacity: 0.65, interactive: false});
-      }
-    } else if (tags.landuse) {
-      if (isClosed(geom.coords)) {
-        layer = L.polygon(geom.coords, {color: "#e0d8c8", weight: 0.5, fillColor: "#f2eee6", fillOpacity: 0.35, interactive: false});
-      }
-    } else if (tags.highway) {
-      const weight = tags.highway === "primary" || tags.highway === "secondary" ? 2.2 : 1.3;
-      layer = L.polyline(geom.coords, {color: "#d0a15f", weight, opacity: 0.8, interactive: false});
-    } else if (tags.railway) {
-      layer = L.polyline(geom.coords, {color: "#999", weight: 1.2, dashArray: "4 4", opacity: 0.75, interactive: false});
-    } else if (tags.building) {
-      if (isClosed(geom.coords)) {
-        layer = L.polygon(geom.coords, {color: "#c5c5c5", weight: 0.4, fillColor: "#f5f5f5", fillOpacity: 0.55, interactive: false});
-      }
+    const nextStyle = backgroundStyle(element.tags || {}, geom.coords);
+    if (!nextStyle) {
+      continue;
     }
-
-    if (layer) {
-      backgroundLayer.addLayer(layer);
+    const box = backgroundBounds(geom.coords);
+    // Сохраняем раздельную заливку и обводку объектов, чьи прямоугольники пересекаются.
+    if (nextStyle !== style || parts.length === maxBatchSize || bounds.some(other =>
+      box.south <= other.north && box.north >= other.south && box.west <= other.east && box.east >= other.west
+    )) {
+      addBatch();
+      style = nextStyle;
     }
+    parts.push(geom.coords);
+    bounds.push(box);
   }
+  addBatch();
 }
 
 function renderAddressContext(addresses) {
@@ -1886,8 +1932,6 @@ document.getElementById("schoolFilter").addEventListener("change", event => {
   selectedSchoolId = event.target.value;
   applySchoolFilter();
 });
-
-map.on("zoomend moveend", applySchoolFilter);
 
 document.getElementById("lozhokSchoolName").textContent = lozhokSchool.name;
 const lozhokActLink = document.getElementById("lozhokAct");
