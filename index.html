@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./data/school-rules.js?v=2"></script>
+  <script src="./data/lozhok.js"></script>
 
   <style>
     * {
@@ -475,12 +476,15 @@
       Наведите курсор или коснитесь точки, чтобы увидеть адрес дома и школу.
     </div>
 
-    <div class="warn">
-      Ложок и Горки Академпарка относятся к Новосибирскому району. Эти места можно посмотреть на подложке OpenStreetMap. Закрепление домов сверяйте по <a class="source-link" href="https://s-7-krglin.edusite.ru/sveden/document" target="_blank" rel="noopener">районным постановлениям</a>.
+    <div class="note">
+      <b>Ложок и Горки Академпарка</b>
+      <div>Дома посёлка закреплены за Барышевской средней школой № 9.</div>
+      <a class="source-link" href="https://s-7-krglin.edusite.ru/sveden/files/6acfd049544a34dfb7400e7b3e0e33c6.pdf#page=4" target="_blank" rel="noopener">Постановление Новосибирского района от 30.04.2026 № 1180-па</a>
+      <br><a class="source-link" href="https://baryshevo.edusite.ru/sveden/common" target="_blank" rel="noopener">Школа в с. Барышево, ул. Матросова, 5</a>
     </div>
 
     <div class="note">
-      <b id="schoolRulesYear">Закрепление домов</b>
+      <b id="schoolRulesYear">Закрепление домов в Новосибирске</b>
       <div id="schoolRulesNotice" class="warn" hidden></div>
       <a class="source-link" href="https://lit.nios.ru/wp-content/uploads/2025/04/%D0%9F%D0%BE%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5-202-%D0%BE%D1%82-03.03.2025.pdf#page=45" target="_blank" rel="noopener">Постановление № 202, приложение 9</a>
       <br><a id="schoolRulesAmendment" class="source-link" target="_blank" rel="noopener"></a>
@@ -541,6 +545,13 @@ if (typeof L === "undefined") {
   throw new Error("Leaflet is not available");
 }
 const {amendments: schoolRuleAmendments, checked: schoolRulesChecked, pending: pendingSchoolAmendment} = schoolRulesData;
+const LOZHOK_SCHOOL = {
+  id: "sch9",
+  name: "Барышевская школа № 9",
+  fullName: "МБОУ — Барышевская средняя школа № 9",
+  color: "#006d5b",
+  rules: []
+};
 const SCHOOLS = [
   {
     id: "gym3",
@@ -604,7 +615,8 @@ const SCHOOLS = [
     fullName: "МБОУ «СОШ №121 «Академическая»",
     color: "#f781bf",
     rules: schoolRules.sch121
-  }
+  },
+  LOZHOK_SCHOOL
 ];
 
 const SCHOOL_FALLBACK_ADDRESSES = {
@@ -630,9 +642,11 @@ const REGION_BOUNDS = {
   acad: L.latLngBounds([54.8310, 83.0750], [54.8655, 83.1235]),
   shlyuz: L.latLngBounds([54.8205, 83.0230], [54.8395, 83.0570]),
   shch: L.latLngBounds([54.8400, 83.0880], [54.8550, 83.1165]),
-  lozhok: L.latLngBounds([54.8550, 83.1650], [54.8810, 83.2200]),
+  lozhok: L.latLngBounds(lozhokOutline),
   all: L.latLngBounds([BBOX.south, BBOX.west], [BBOX.north, BBOX.east])
 };
+const LOZHOK_NEARBY_BOUNDS = REGION_BOUNDS.lozhok.pad(0.1);
+const LOZHOK_STREETS = new Set(lozhokStreetNames.map(normalizeStreet));
 
 const map = L.map("map", {
   preferCanvas: true,
@@ -834,7 +848,8 @@ function sameAddress(address, expectedAddress) {
 
 function getAddressFromTags(tags) {
   const house = tags["addr:housenumber"] || tags["addr:housename"] || "";
-  const street = tags["addr:street"] || tags["addr:place"] || tags["addr:suburb"] || "";
+  const street = tags["addr:street"] || tags["addr:place"] || tags["addr:suburb"] ||
+    (isLozhokLocality(tags["addr:city"]) ? tags["addr:city"] : "");
   if (!house || !street) {
     return null;
   }
@@ -877,7 +892,51 @@ function matchHouse(rule, house) {
   return false;
 }
 
-function classifyAddress(address) {
+function isLozhokLocality(value) {
+  const name = normalizeStreet(value).replace(/[«»"']/g, "").replace(/^коттеджный поселок /, "").trim();
+  return name === "ложок" || name === "горки академпарка";
+}
+
+function isInsideLozhok([lat, lon]) {
+  let inside = false;
+  for (let i = 1; i < lozhokOutline.length; i += 1) {
+    const [fromLat, fromLon] = lozhokOutline[i - 1];
+    const [toLat, toLon] = lozhokOutline[i];
+    const cross = (lat - fromLat) * (toLon - fromLon) - (lon - fromLon) * (toLat - fromLat);
+    if (Math.abs(cross) < 1e-12 &&
+        lat >= Math.min(fromLat, toLat) && lat <= Math.max(fromLat, toLat) &&
+        lon >= Math.min(fromLon, toLon) && lon <= Math.max(fromLon, toLon)) {
+      return true;
+    }
+    if ((fromLat > lat) !== (toLat > lat) && lon < fromLon + (toLon - fromLon) * (lat - fromLat) / (toLat - fromLat)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function matchLozhokAddress(tags, point) {
+  const city = tags["addr:city"];
+  // При указанном посёлке addr:suburb может содержать название квартала.
+  const suburb = isLozhokLocality(city) ? "" : tags["addr:suburb"];
+  const localities = [city, tags["addr:place"], suburb].filter(value => value?.trim());
+  const namesLozhok = localities.some(isLozhokLocality);
+  const nearby = point && isInBounds(point, LOZHOK_NEARBY_BOUNDS);
+  const inside = nearby && isInBounds(point, REGION_BOUNDS.lozhok) && isInsideLozhok(point);
+  // null передаёт адрес городским правилам, false оставляет его без подтверждённого закрепления.
+  if (!inside && !namesLozhok) {
+    return null;
+  }
+  return Boolean(nearby && localities.every(isLozhokLocality) &&
+    (namesLozhok || LOZHOK_STREETS.has(normalizeStreet(tags["addr:street"]))));
+}
+
+function classifyAddress(address, tags, point) {
+  const lozhokMatch = matchLozhokAddress(tags, point);
+  if (lozhokMatch !== null) {
+    return lozhokMatch ? [{school: LOZHOK_SCHOOL, rule: {all: true}}] : [];
+  }
+
   const matches = [];
   const candidates = rulesByStreet.get(normalizeStreet(address.street)) || [];
   for (const {school, rule} of candidates) {
@@ -1014,16 +1073,9 @@ function renderBackground(elements) {
   }
 }
 
-function renderAddressContext(elements) {
-  for (const element of elements) {
-    const tags = element.tags || {};
-    const address = getAddressFromTags(tags);
-    const geom = elementGeometry(element);
-    if (!address || !geom) {
-      continue;
-    }
-    const matches = classifyAddress(address);
-    if (matches.length !== 0) {
+function renderAddressContext(addresses) {
+  for (const {geom, matches} of addresses) {
+    if (!geom || matches.length !== 0) {
       continue;
     }
     if (geom.coords.length >= 4 && isClosed(geom.coords)) {
@@ -1387,8 +1439,7 @@ function renderLayerToggles() {
   });
 }
 
-function renderAssignedAddress(element, address, matches) {
-  const geom = elementGeometry(element);
+function renderAssignedAddress(geom, address, matches) {
   if (!geom) {
     return;
   }
@@ -1584,25 +1635,28 @@ function fitRegion(regionId) {
 
 function renderMap({background, addresses, schools}, firstRender) {
   const status = document.getElementById("status");
+  const locatedAddresses = [];
+  for (const element of addresses) {
+    const tags = element.tags || {};
+    const address = getAddressFromTags(tags);
+    if (address) {
+      const geom = elementGeometry(element);
+      locatedAddresses.push({address, geom, matches: classifyAddress(address, tags, geom?.point)});
+    }
+  }
+
   clearLayers();
   renderBackground(background);
-  renderAddressContext(addresses);
+  renderAddressContext(locatedAddresses);
   renderSchoolObjects(schools);
   renderSchoolFallbackObjects(addresses);
 
   const stats = Object.fromEntries(SCHOOLS.map(school => [school.id, {count: 0}]));
   const duplicates = [];
   let assignedCount = 0;
-  let addressCount = 0;
+  const addressCount = locatedAddresses.length;
 
-  for (const element of addresses) {
-    const tags = element.tags || {};
-    const address = getAddressFromTags(tags);
-    if (!address) {
-      continue;
-    }
-    addressCount += 1;
-    const matches = classifyAddress(address);
+  for (const {address, geom, matches} of locatedAddresses) {
     if (matches.length === 0) {
       continue;
     }
@@ -1617,7 +1671,7 @@ function renderMap({background, addresses, schools}, firstRender) {
     }
     recordFound(address, matches);
     collectExplicit(address, matches);
-    renderAssignedAddress(element, address, matches);
+    renderAssignedAddress(geom, address, matches);
   }
 
   renderStats(stats, duplicates);
@@ -1827,7 +1881,7 @@ const amendmentLink = document.getElementById("schoolRulesAmendment");
 amendmentLink.href = latestAmendment.url;
 amendmentLink.textContent = `Изменения от ${latestAmendment.date.split("-").reverse().join(".")} № ${latestAmendment.number}`;
 if (schoolRulesStartYear) {
-  document.getElementById("schoolRulesYear").textContent = `Закрепление домов на ${schoolRulesStartYear}/${schoolRulesStartYear + 1} учебный год`;
+  document.getElementById("schoolRulesYear").textContent = `Новосибирск, ${schoolRulesStartYear}/${schoolRulesStartYear + 1} учебный год`;
 }
 if (schoolRulesChecked) {
   const checked = document.getElementById("schoolRulesChecked");

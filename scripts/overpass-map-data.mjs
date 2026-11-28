@@ -23,7 +23,7 @@ const datasets = {
   addresses: {
     selectors: ['node["addr:housenumber"]', 'way["addr:housenumber"]', 'relation["addr:housenumber"]'],
     output: "center geom",
-    tags: ["addr:housenumber", "addr:housename", "addr:street", "addr:place", "addr:suburb"]
+    tags: ["addr:housenumber", "addr:housename", "addr:street", "addr:place", "addr:suburb", "addr:city"]
   },
   schools: {
     selectors: ['node["amenity"="school"]', 'way["amenity"="school"]', 'relation["amenity"="school"]'],
