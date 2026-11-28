@@ -14,6 +14,9 @@ const lozhokRulesData = {
     "address": "с. Барышево, ул. Матросова, 5",
     "url": "https://baryshevo.edusite.ru/sveden/common"
   },
-  "checked": null,
+  "checked": {
+    "date": "2026-11-28",
+    "source": "schools"
+  },
   "pending": null
 };
