@@ -9,6 +9,7 @@ on:
     paths:
       - .github/workflows/update-school-rules.yml
       - scripts/*school*.mjs
+      - scripts/*lozhok*.mjs
       - tests/**
 
 concurrency:
@@ -26,46 +27,62 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Проверить разбор документов
         run: node --test tests/*.test.mjs
-      - name: Найти и проверить изменения
+      - name: Подготовить чтение PDF
+        id: poppler
         run: |
           if ! command -v pdftotext >/dev/null; then
             sudo apt-get update -qq
             sudo apt-get install -y --no-install-recommends poppler-utils
           fi
+      - name: Проверить постановления Новосибирска
+        id: city
+        run: |
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             node scripts/update-school-rules.mjs
           else
             node scripts/update-school-rules.mjs --check
           fi
-      - name: Опубликовать проверенную редакцию
-        if: github.ref == 'refs/heads/main'
+      - name: Проверить постановления для Ложка
+        id: lozhok
+        if: ${{ !cancelled() && steps.poppler.outcome == 'success' }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            node scripts/update-lozhok-rules.mjs
+          else
+            node scripts/update-lozhok-rules.mjs --check
+          fi
+      - name: Опубликовать проверенные редакции
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (steps.city.outcome == 'success' || steps.lozhok.outcome == 'success') }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          file=data/school-rules.js
-          if ! git diff --quiet -- "$file"; then
-            git add -- "$file"
+          files=(data/school-rules.js data/lozhok-rules.js)
+          if ! git diff --quiet -- "${files[@]}"; then
+            git add -- "${files[@]}"
             git -c 'user.name=Igor Chekhovskoy' -c 'user.email=68542519+IgorChekhovskoy@users.noreply.github.com' \
               commit -m 'Update verified school catchments'
             git push origin HEAD:main
           fi
           published="$RUNNER_TEMP/school-rules-published.js"
-          url="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/$file"
-          download_rules() {
-            curl --fail --silent --show-error --max-time 15 -H 'Cache-Control: no-cache' "$1" -o "$published" &&
-              cmp -s "$file" "$published"
+          site="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+          publication_matches() {
+            local file
+            for file in "${files[@]}"; do
+              curl --fail --silent --show-error --max-time 8 -H 'Cache-Control: no-cache' "$site/$file?run=$1" -o "$published" &&
+                cmp -s "$file" "$published" || return 1
+            done
           }
-          if download_rules "$url?run=$GITHUB_RUN_ID"; then
-            echo 'Опубликована текущая редакция.'
+          if publication_matches "$GITHUB_RUN_ID"; then
+            echo 'Опубликованы текущие редакции.'
             exit 0
           fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --jq '.status'
-          for attempt in {1..15}; do
+          for attempt in {1..12}; do
             sleep 10
-            if download_rules "$url?run=$GITHUB_RUN_ID-$attempt"; then
-              echo 'Проверено содержимое файла, опубликованного на GitHub Pages.'
+            if publication_matches "$GITHUB_RUN_ID-$attempt"; then
+              echo 'Проверены файлы закреплений на GitHub Pages.'
               exit 0
             fi
           done
-          echo 'GitHub Pages пока не отдал проверенную редакцию. Следующий запуск повторит проверку.' >&2
+          echo 'На GitHub Pages ещё не появились проверенные редакции. Следующий запуск повторит проверку.' >&2
           exit 1

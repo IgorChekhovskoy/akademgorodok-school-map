@@ -10,6 +10,7 @@
   <script src="./vendor/leaflet/leaflet.js"></script>
   <script src="./data/school-rules.js?v=2"></script>
   <script src="./data/lozhok.js"></script>
+  <script src="./data/lozhok-rules.js"></script>
 
   <style>
     * {
@@ -478,9 +479,11 @@
 
     <div class="note">
       <b>Ложок и Горки Академпарка</b>
-      <div>Дома посёлка закреплены за Барышевской средней школой № 9.</div>
-      <a class="source-link" href="https://s-7-krglin.edusite.ru/sveden/files/6acfd049544a34dfb7400e7b3e0e33c6.pdf#page=4" target="_blank" rel="noopener">Постановление Новосибирского района от 30.04.2026 № 1180-па</a>
-      <br><a class="source-link" href="https://baryshevo.edusite.ru/sveden/common" target="_blank" rel="noopener">Школа в с. Барышево, ул. Матросова, 5</a>
+      <div id="lozhokSchoolName"></div>
+      <a id="lozhokAct" class="source-link" target="_blank" rel="noopener"></a>
+      <div id="lozhokSchoolAddress" hidden><a class="source-link" target="_blank" rel="noopener"></a></div>
+      <div id="lozhokRulesChecked" class="small" hidden></div>
+      <div id="lozhokRulesNotice" class="small" hidden><a class="source-link" target="_blank" rel="noopener"></a><span></span></div>
     </div>
 
     <div class="note">
@@ -545,10 +548,11 @@ if (typeof L === "undefined") {
   throw new Error("Leaflet is not available");
 }
 const {amendments: schoolRuleAmendments, checked: schoolRulesChecked, pending: pendingSchoolAmendment} = schoolRulesData;
+const {act: lozhokAct, school: lozhokSchool, checked: lozhokChecked, pending: lozhokPending} = lozhokRulesData;
 const LOZHOK_SCHOOL = {
-  id: "sch9",
-  name: "Барышевская школа № 9",
-  fullName: "МБОУ — Барышевская средняя школа № 9",
+  id: "lozhok",
+  name: lozhokSchool.label || lozhokSchool.name,
+  fullName: lozhokSchool.name,
   color: "#006d5b",
   rules: []
 };
@@ -618,6 +622,9 @@ const SCHOOLS = [
   },
   LOZHOK_SCHOOL
 ];
+if (SCHOOLS.some(school => school !== LOZHOK_SCHOOL && school.name === LOZHOK_SCHOOL.name)) {
+  LOZHOK_SCHOOL.name += " (Ложок)";
+}
 
 const SCHOOL_FALLBACK_ADDRESSES = {
   gym3: {street: "Детский проезд", house: "10", point: [54.85035, 83.09495]},
@@ -1875,6 +1882,35 @@ document.getElementById("schoolFilter").addEventListener("change", event => {
 });
 
 map.on("zoomend moveend", applySchoolFilter);
+
+document.getElementById("lozhokSchoolName").textContent = lozhokSchool.name;
+const lozhokActLink = document.getElementById("lozhokAct");
+lozhokActLink.href = lozhokAct.url;
+lozhokActLink.textContent = `Постановление Новосибирского района от ${lozhokAct.date.split("-").reverse().join(".")} № ${lozhokAct.number}`;
+if (lozhokSchool.address && lozhokSchool.url) {
+  const address = document.getElementById("lozhokSchoolAddress");
+  const link = address.querySelector("a");
+  link.href = lozhokSchool.url;
+  link.textContent = lozhokSchool.address;
+  address.hidden = false;
+}
+if (lozhokChecked) {
+  const checked = document.getElementById("lozhokRulesChecked");
+  const source = lozhokChecked.source === "district" ? "Районные публикации проверены" : "Публикации районных школ проверены";
+  checked.textContent = `${source} ${lozhokChecked.date.split("-").reverse().join(".")}.`;
+  checked.hidden = false;
+}
+if (lozhokPending) {
+  const notice = document.getElementById("lozhokRulesNotice");
+  const link = notice.querySelector("a");
+  link.href = lozhokPending.url;
+  link.textContent = `Постановление № ${lozhokPending.number}`;
+  const upcoming = lozhokPending.effectiveOn?.split("-").reverse().join(".");
+  notice.querySelector("span").textContent = upcoming
+    ? ` вступает в силу ${upcoming}.`
+    : " требует сверки.";
+  notice.hidden = false;
+}
 
 const latestAmendment = schoolRuleAmendments.at(-1);
 const amendmentLink = document.getElementById("schoolRulesAmendment");

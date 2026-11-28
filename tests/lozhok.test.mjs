@@ -28,20 +28,24 @@ const readProjectFile = path => readFileSync(new URL(`../${path}`, import.meta.u
 const mapScript = readProjectFile("index.html").match(/<script>([\s\S]+)<\/script>/)[1];
 const initialization = mapScript.indexOf('document.getElementById("panelToggle").addEventListener');
 assert(initialization > 0);
-const {classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOLS, tooltipHtml} = runInNewContext([
-  readProjectFile("data/school-rules.js"),
-  readProjectFile("data/lozhok.js"),
-  mapScript.slice(0, initialization),
-  "({classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOLS, tooltipHtml});"
-].join("\n"), {
-  L: {
-    latLngBounds,
-    latLng: (lat, lon) => [lat, lon],
-    map: () => ({fitBounds() {}}),
-    layerGroup: () => ({addTo() { return this; }}),
-    control: () => ({addTo() {}})
-  }
-});
+const leaflet = {
+  latLngBounds,
+  latLng: (lat, lon) => [lat, lon],
+  map: () => ({fitBounds() {}}),
+  layerGroup: () => ({addTo() { return this; }}),
+  control: () => ({addTo() {}})
+};
+function loadMap(rules) {
+  return runInNewContext([
+    readProjectFile("data/school-rules.js"),
+    readProjectFile("data/lozhok.js"),
+    `const lozhokRulesData = ${JSON.stringify(rules)};`,
+    mapScript.slice(0, initialization),
+    "({classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOLS, tooltipHtml});"
+  ].join("\n"), {L: leaflet});
+}
+const lozhokRules = {school: {name: "Барышевская средняя школа № 9", label: "Барышевская школа № 9"}};
+const {classifyAddress, getAddressFromTags, REGION_BOUNDS, SCHOOLS, tooltipHtml} = loadMap(lozhokRules);
 
 const addressTags = (street, house, location = {}) => ({"addr:street": street, "addr:housenumber": house, ...location});
 const schoolIds = (tags, point) => Array.from(classifyAddress(getAddressFromTags(tags), tags, point), ({school}) => school.id);
@@ -49,19 +53,33 @@ const tesla = [54.8420749, 83.1785817];
 
 test("Дома Горок Академпарка на улицах Тесла и Флеминга закреплены за школой № 9", () => {
   const teslaTags = addressTags("улица Тесла", "9");
-  assert.deepEqual(schoolIds(teslaTags, tesla), ["sch9"]);
-  assert.deepEqual(schoolIds(addressTags("улица Александра Флеминга", "9"), [54.8396038, 83.1732845]), ["sch9"]);
+  assert.deepEqual(schoolIds(teslaTags, tesla), ["lozhok"]);
+  assert.deepEqual(schoolIds(addressTags("улица Александра Флеминга", "9"), [54.8396038, 83.1732845]), ["lozhok"]);
   assert.deepEqual(schoolIds(addressTags("бульвар Леонардо да Винчи", "9", {
     "addr:suburb": "Коттеджный посёлок «Горки Академпарка»"
-  }), [54.8415271, 83.1799198]), ["sch9"]);
+  }), [54.8415271, 83.1799198]), ["lozhok"]);
   const address = getAddressFromTags(teslaTags);
   assert.match(tooltipHtml(address, classifyAddress(address, teslaTags, tesla), false), /Барышевская школа № 9/u);
-  assert.equal(SCHOOLS.filter(school => school.id === "sch9").length, 1);
+  assert.equal(SCHOOLS.filter(school => school.id === "lozhok").length, 1);
+});
+
+test("В карточке дома отображается школа из опубликованного районного закрепления", () => {
+  const updated = loadMap({school: {name: "Тестовая школа № 42"}});
+  const tags = addressTags("улица Тесла", "9");
+  const address = updated.getAddressFromTags(tags);
+  const matches = updated.classifyAddress(address, tags, tesla);
+  assert.match(updated.tooltipHtml(address, matches, false), /Тестовая школа № 42/u);
+});
+
+test("При совпадении названий районная школа различима в фильтре и легенде", () => {
+  const {SCHOOLS: schools} = loadMap({school: {name: "Школа №61"}});
+  assert.equal(schools.find(school => school.id === "lozhok").name, "Школа №61 (Ложок)");
+  assert.equal(schools.find(school => school.id === "sch61").name, "Школа №61");
 });
 
 test("Солнечная улица распознаётся по контуру Ложка при отсутствии населённого пункта", () => {
   const tags = addressTags("Солнечная улица", "6");
-  assert.deepEqual(schoolIds(tags, [54.844992, 83.1947534]), ["sch9"]);
+  assert.deepEqual(schoolIds(tags, [54.844992, 83.1947534]), ["lozhok"]);
   assert.deepEqual(schoolIds(tags, [54.857, 83.18]), []);
   assert.deepEqual(schoolIds(tags, [54.822, 83.14]), []);
   assert(REGION_BOUNDS.lozhok.contains(tesla));
@@ -70,13 +88,13 @@ test("Солнечная улица распознаётся по контуру
 
 test("Подтверждённый посёлок в адресе позволяет сопоставить дом без улицы", () => {
   const tags = {"addr:housenumber": "3", "addr:city": "п. Ложок"};
-  assert.deepEqual(schoolIds(tags, [54.8412059, 83.1971862]), ["sch9"]);
+  assert.deepEqual(schoolIds(tags, [54.8412059, 83.1971862]), ["lozhok"]);
   assert.deepEqual(schoolIds(tags, [54.843, 83.095]), []);
 });
 
 test("Название квартала дополняет адрес с указанным посёлком Ложок", () => {
   const tags = addressTags("Солнечная", "43", {"addr:city": "Ложок", "addr:suburb": "Да Винчи"});
-  assert.deepEqual(schoolIds(tags, [54.84499, 83.19475]), ["sch9"]);
+  assert.deepEqual(schoolIds(tags, [54.84499, 83.19475]), ["lozhok"]);
 });
 
 test("Противоречивые поля адреса и неизвестная улица внутри посёлка оставляют дом без закрепления", () => {

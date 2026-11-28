@@ -14,7 +14,7 @@ function previousDate(date, days) {
   return result.toISOString().slice(0, 10);
 }
 
-async function readPdfText(url) {
+export async function readPdfText(url) {
   const response = await fetchPublic(new URL(url), 'application/pdf');
   const reader = response.body.getReader();
   const chunks = [];
