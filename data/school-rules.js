@@ -1,6 +1,6 @@
 const schoolRulesData = {
   "startYear": 2026,
-  "checked": {"date":"2026-11-28","source":"registry"},
+  "checked": {"date":"2026-12-05","source":"registry"},
   "pending": null,
   "amendments": [
     {"number":"2520","date":"2026-03-13","url":"https://nskpravo.info/upload/iblock/d93/jtmfnk6w9m7o3ju1b6j73umf7dlta7fh/2026%202520%20ua.pdf"}

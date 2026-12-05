@@ -15,7 +15,7 @@ const lozhokRulesData = {
     "url": "https://baryshevo.edusite.ru/sveden/common"
   },
   "checked": {
-    "date": "2026-11-28",
+    "date": "2026-12-05",
     "source": "schools"
   },
   "pending": null
