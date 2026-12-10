@@ -122,8 +122,22 @@ test("Противоречивые поля адреса и неизвестна
 });
 
 test("Городское закрепление действует за пределами Ложка", () => {
-  assert.deepEqual(schoolIds(addressTags("Тихая", "1"), [54.8318, 83.0422]), ["sch121"]);
+  assert.deepEqual(schoolIds(addressTags("Тихая", "1"), [54.8522984, 83.0594961]), ["sch121"]);
   assert.deepEqual(schoolIds(addressTags("Академическая", "12", {"addr:city": "Новосибирск"}), [54.843, 83.095]), ["gym5"]);
+});
+
+test("Тихая, 195 у СНТ «Экспериментатор-1» остаётся без подтверждённого закрепления", () => {
+  const east = [54.8517479, 83.1741384];
+  assert.deepEqual(schoolIds(addressTags("Тихая улица", "195"), east), []);
+  assert.deepEqual(schoolIds(addressTags("Тихая улица", "195", {"addr:city": "Новосибирск"}), east), []);
+});
+
+test("Дома на Тихой улице Шлюза сопоставляются со школой № 121 по координатам", () => {
+  assert.deepEqual(schoolIds(addressTags("Тихая улица", "5"), [54.8480741, 83.0617544]), ["sch121"]);
+  const six = [54.8530996, 83.0668092];
+  assert.deepEqual(schoolIds(addressTags("Тихая улица", "6", {"addr:city": "Новосибирск"}), six), ["sch121"]);
+  assert.deepEqual(schoolIds(addressTags("Тихая улица", "6"), six), ["sch121"]);
+  assert.deepEqual(schoolIds(addressTags("улица Тихая", "2"), [54.8516739, 83.0643127]), ["sch121"]);
 });
 
 test("При подготовке снимка Overpass сохраняется населённый пункт адресного объекта", () => {

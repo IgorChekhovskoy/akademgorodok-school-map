@@ -655,6 +655,7 @@ const REGION_BOUNDS = {
 };
 const LOZHOK_NEARBY_BOUNDS = REGION_BOUNDS.lozhok.pad(0.1);
 const LOZHOK_STREETS = new Set(lozhokStreetNames.map(normalizeStreet));
+const SHLYUZ_TIKHAYA_BOUNDS = L.latLngBounds([54.8450, 83.0550], [54.8560, 83.0700]);
 
 const map = L.map("map", {
   preferCanvas: true,
@@ -950,8 +951,13 @@ function classifyAddress(address, tags, point) {
     return lozhokMatch ? [{school: LOZHOK_SCHOOL, rule: {all: true}}] : [];
   }
 
+  const street = normalizeStreet(address.street);
+  if (street === "тихая" && (!point || !isInBounds(point, SHLYUZ_TIKHAYA_BOUNDS))) {
+    return [];
+  }
+
   const matches = [];
-  const candidates = rulesByStreet.get(normalizeStreet(address.street)) || [];
+  const candidates = rulesByStreet.get(street) || [];
   for (const {school, rule} of candidates) {
     if (matches.at(-1)?.school !== school && matchHouse(rule, address.house)) {
       matches.push({school, rule});
