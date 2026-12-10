@@ -2,7 +2,7 @@ name: Обновление школьных закреплений
 
 on:
   schedule:
-    - cron: '17 1 * * *'
+    - cron: '17 1 1 * *'
   workflow_dispatch:
   push:
     branches: [main, codex/auto-school-rules]
